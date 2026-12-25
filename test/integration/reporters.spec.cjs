@@ -64,6 +64,20 @@ describe("reporters", function () {
     });
   });
 
+  describe("json", function () {
+    it("indents with tabs for --reporter-option indentation=\\t", function (done) {
+      const args = ["--reporter=json", "--reporter-option", "indentation=\\t"];
+
+      run("passing.fixture.cjs", args, function (err, result) {
+        if (err) return done(err);
+
+        expect(result, "to have passed");
+        expect(result.output, "to contain", '{\n\t"stats": {\n\t\t"suites"');
+        done();
+      });
+    });
+  });
+
   describe("loader", function () {
     it("loads a reporter from a path relative to the current working directory", function (done) {
       var reporterAtARelativePath =
