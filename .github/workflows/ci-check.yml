@@ -1,0 +1,120 @@
+name: ci-check
+
+on:
+  push:
+    branches: ["ci-check/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts
+      - run: npm run format:check
+      - run: npm run lint
+        if: ${{ !cancelled() }}
+      - run: npm run tsc
+        if: ${{ !cancelled() }}
+      - run: npm run test-smoke
+        if: ${{ !cancelled() }}
+
+  node:
+    name: ${{ matrix.part }}, ${{ matrix.os }}, node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ["20.19.4", "22.18.0", "26.8.2"]
+        part: [reporters, integration]
+        include:
+          - { os: ubuntu-latest, node: "22.18.0", part: unit }
+          - { os: ubuntu-latest, node: "22.18.0", part: jsapi }
+          - { os: ubuntu-latest, node: "22.18.0", part: interfaces }
+          - { os: ubuntu-latest, node: "22.18.0", part: requires }
+          - { os: ubuntu-latest, node: "22.18.0", part: only }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts
+      - run: npm run test-node:${{ matrix.part }}
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts
+      - run: npm run test-browser
+
+  cli:
+    name: command line, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts
+      - name: Real command line calls
+        run: |
+          mkdir -p cli-check
+          printf 'it("passes", function () {});\n' > cli-check/a.cjs
+          show() {
+            echo "=== $1"
+            shift
+            set +e
+            "$@" > cli-check/out.txt 2> cli-check/err.txt
+            code=$?
+            set -e
+            echo "exit $code, stdout $(wc -c < cli-check/out.txt) bytes, $(wc -l < cli-check/out.txt) line breaks"
+            head -n 3 cli-check/out.txt | cut -c 1-100 | cat -A
+            grep -m 3 -v '^$' cli-check/err.txt | cut -c 1-200 || true
+          }
+          m="node bin/mocha.js --no-config --reporter json cli-check/a.cjs"
+          show "no option" $m
+          show "indentation=0" $m --reporter-option indentation=0
+          show "indentation=4" $m --reporter-option indentation=4
+          show "documented tab form" $m --reporter-option "indentation=\t"
+          show "dotted form, 4" $m --reporter-option.indentation=4
+          show "with output=, 0" $m --reporter-option indentation=0,output=cli-check/file.json
+          wc -l < cli-check/file.json
+          show "wrong value" $m --reporter-option indentation=abc
+          show "11" $m --reporter-option indentation=11
+          show "no value" $m --reporter-option indentation
+          printf 'reporter: json\nreporter-option:\n  - indentation=\\t\nspec: cli-check/a.cjs\n' > cli-check/list.yml
+          show "yaml list, tab" node bin/mocha.js --config cli-check/list.yml
+          printf '{"reporter":"json","reporter-option":{"indentation":4},"spec":"cli-check/a.cjs"}' > cli-check/object.json
+          show "json object, number 4" node bin/mocha.js --config cli-check/object.json
+          show "two spaces as a string" $m --reporter-option "indentation=  "
+          MOCHA_OPTIONS='--reporter-option indentation=4' show "MOCHA_OPTIONS, 4" $m
+          show "parallel, 4" $m --parallel --reporter-option indentation=4

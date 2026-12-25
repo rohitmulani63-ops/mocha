@@ -225,4 +225,56 @@ describe("JSON reporter", function () {
       );
     });
   });
+
+  describe('when "reporterOption.indentation" is provided', function () {
+    [
+      { indentation: undefined, expected: '\n  "tests": [\n    {' },
+      { indentation: 0, expected: '"tests":[{"title"' },
+      { indentation: 4, expected: '\n    "tests": [\n        {' },
+      { indentation: "\t", expected: '\n\t"tests": [\n\t\t{' },
+      { indentation: "  ", expected: '\n  "tests": [\n    {' },
+      { indentation: " \t ", expected: '\n \t "tests": [\n \t  \t {' },
+      // values from the command line are strings
+      { indentation: "0", expected: '"tests":[{"title"' },
+      { indentation: "4", expected: '\n    "tests": [\n        {' },
+      { indentation: "10", expected: `\n${" ".repeat(10)}"tests": [` },
+      { indentation: "\\t", expected: '\n\t"tests": [\n\t\t{' },
+    ].forEach(({ indentation, expected }) => {
+      it(`should indent the output with ${JSON.stringify(indentation)}`, async function () {
+        suite.addTest(new Test(testTitle, () => {}));
+        const reporter = new JSONReporter(runner, {
+          reporterOption: { indentation },
+        });
+        const stdoutWrite = sinon.stub(process.stdout, "write");
+
+        await new Promise((resolve) => reporter.runner.run(resolve));
+        reporter.runner.dispose();
+        const output = stdoutWrite.args.join("");
+        sinon.restore();
+
+        expect(output, "to contain", expected);
+        expect(JSON.parse(output).tests, "to have length", 1);
+      });
+    });
+
+    [
+      11,
+      -1,
+      1.5,
+      true,
+      "",
+      "abc",
+      "4px",
+      " ".repeat(11),
+      " ".repeat(5e6) + "x",
+    ].forEach((indentation) => {
+      it(`should throw for ${JSON.stringify(indentation).slice(0, 20)}`, function () {
+        expect(
+          () => new JSONReporter(runner, { reporterOption: { indentation } }),
+          "to throw",
+          { code: "ERR_MOCHA_INVALID_ARG_VALUE" },
+        );
+      });
+    });
+  });
 });
